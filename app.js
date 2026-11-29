@@ -507,14 +507,24 @@
   }
   // Acquisition uses the existing encrypted record and activity ledger.
   const acquisitionSends=r=>state.activities.filter(a=>a.recordId===r.id&&a.kind==='sent'&&(!a.meta?.assumedFromOpenDraft||a.meta?.acquisitionOpenDraft===true)).length;
+  function acquisitionPhase(r){
+    if(isReply(r))return '2';
+    const n=acquisitionSends(r);
+    return n>=3?'1C':n===2?'1B':n===1?'1A':'0';
+  }
+  function acquisitionPhaseLabel(r){
+    const p=acquisitionPhase(r);
+    return 'Phase '+p+' · '+({'0':'Queued','1A':'Initial email sent','1B':'First follow-up sent','1C':'Final follow-up sent','2':'Response received'}[p]);
+  }
   function acquisitionWorkspace(records){
     records=records.filter(r=>r.type==='Business');
     const cutoff='2026-11-29T00:00:00-06:00';
     const legacy=r=>!r.acquisitionResetAt&&(!r.createdAt||Date.parse(r.createdAt)<Date.parse(cutoff))&&(isSent(r)||isReply(r));
     records=records.filter(r=>!legacy(r)&&!r.acquisitionArchived);
     const eligible=records.filter(r=>isActive(r));
-    const conversations=eligible.filter(r=>isReply(r)||['Interested','Responded','Meeting','Proposal'].includes(r.stage));
-    const active=eligible.filter(r=>!conversations.includes(r));
+    const conversations=records.filter(r=>isReply(r));
+    const active=eligible.filter(r=>!conversations.includes(r)&&acquisitionPhase(r)!=='1C');
+    const completed=records.filter(r=>acquisitionPhase(r)==='1C'&&!r.optedOut&&!isPassed(r));
     const ready=active.filter(r=>!isSent(r)&&r.channel==='Email'&&validMail(r.email)&&r.contactVerified==='official'&&isApproved(r)&&r.draft?.trim()&&r.subject?.trim());
     const due=active.filter(r=>acquisitionSends(r)>0&&acquisitionSends(r)<3&&r.followup&&r.followup<=today());
     const waiting=active.filter(r=>acquisitionSends(r)>0&&!due.includes(r));
@@ -523,15 +533,16 @@
       const latest=state.activities.find(a=>a.recordId===r.id&&['sent','followup-draft'].includes(a.kind));
       const show=kind==='new'||(kind==='due'&&latest?.kind==='followup-draft');
       const actions=kind==='conversation'?btn(r,'edit','Add note'):show?btn(r,'acqopen','Open draft',true)+btn(r,'edit','Edit message'):btn(r,'acqfollowup','Prepare follow-up',true);
-      return '<article class="acq-message"><div class="acq-message-head"><h3>'+escapeHtml(r.name)+'</h3><span>'+escapeHtml(kind==='due'?(acquisitionSends(r)===1?'First follow-up':'Final follow-up'):r.person||'')+'</span></div>'+
+      return '<article class="acq-message"><div class="acq-message-head"><h3>'+escapeHtml(r.name)+'</h3><span>'+escapeHtml(acquisitionPhaseLabel(r)+(kind==='due'?' · '+(acquisitionSends(r)===1?'First follow-up due':'Final follow-up due'):''))+'</span></div>'+
       (show?'<div class="acq-to">To: '+escapeHtml(r.email||'')+'</div><strong class="acq-subject">'+escapeHtml(r.subject||'')+'</strong><div class="acq-body">'+escapeHtml(r.draft||'')+'</div>':'')+
       '<div class="acq-actions">'+actions+(kind==='due'?btn(r,'reply','Record reply'):'')+(kind==='new'?btn(r,'passlead','Pass'):'')+'</div>'+
       '<details class="acq-details"><summary>Details</summary><p>'+escapeHtml([r.industry,r.location,r.person].filter(Boolean).join(' · '))+'</p><p>'+escapeHtml(r.painHypothesis||r.angle||'No opportunity notes yet.')+'</p><p>Score: '+rankOpportunity(r).score+'/100</p>'+(safeUrl(r.sourceUrl)?'<a href="'+escapeHtml(safeUrl(r.sourceUrl))+'" target="_blank" rel="noopener noreferrer">Research source</a>':'')+'<p>'+escapeHtml(r.notes||'')+'</p>'+btn(r,'edit','Edit details')+'</details></article>';
     };
     const section=(title,rows,kind,empty)=>'<section class="acq-section"><h2>'+title+' <span>'+rows.length+'</span></h2>'+(rows.length?rows.map(r=>card(r,kind)).join(''):'<p class="acq-empty">'+empty+'</p>')+'</section>';
-    const visible=new Set([...ready,...due,...waiting,...conversations]),other=records.filter(r=>!visible.has(r));
-    const waitingPanel='<section class="acq-section"><h2>Awaiting reply <span>'+waiting.length+'</span></h2>'+(waiting.length?waiting.map(r=>'<article class="acq-message"><div class="acq-message-head"><h3>'+escapeHtml(r.name)+'</h3><span>'+escapeHtml(r.followup?'Follow-up '+formatted(r.followup):'Awaiting response')+'</span></div><div class="acq-to">'+escapeHtml(r.email||'')+'</div><div class="acq-actions">'+btn(r,'reply','Record reply')+btn(r,'acqundo','Undo last send')+'</div><details class="acq-details"><summary>Details</summary><p>'+escapeHtml(r.offerModule||r.industry||'')+'</p><p>'+acquisitionSends(r)+' outreach message(s) logged</p></details></article>').join(''):'<p class="acq-empty">No outstanding outreach.</p>')+'</section>';
-    return '<div class="acq-inbox">'+section('Ready to send',ready,'new','No prepared emails yet.')+section('Follow-ups',due,'due','Nothing due today.')+waitingPanel+section('Conversations',conversations,'conversation','No active conversations.')+'<details class="acq-settings"><summary>Settings &amp; history</summary><div class="acq-actions"><button class="button button-secondary button-small" data-action="new" data-type="Business">Add prospect</button><button class="button button-secondary button-small" data-action="researchsync">Sync research</button><button class="button button-secondary button-small" data-action="import">Import research</button><button class="button button-secondary button-small" data-action="researchsetup">Mailbox settings</button><button class="button button-secondary button-small" data-action="scanreplies">Check replies</button><button class="button button-secondary button-small" data-action="backup">Encrypted backup</button></div>'+replyReviewPanel()+'<h3>Other prospects · '+other.length+'</h3>'+other.map(r=>'<div class="lead-row"><div class="lead-info"><strong>'+escapeHtml(r.name)+'</strong><div class="lead-meta">'+escapeHtml(r.optedOut?'Opted out':isPassed(r)?'Passed':r.stage==='Closed'?'Closed':isSent(r)&&!acquisitionSends(r)?'Previous send unconfirmed':r.followup?'Next follow-up '+formatted(r.followup):'Research or draft review needed')+'</div></div>'+btn(r,'edit','Review')+(acquisitionSends(r)>0&&!isReply(r)&&!r.optedOut?btn(r,'reply','Record reply')+btn(r,'acqundo','Undo last send'):'')+'</div>').join('')+'</details></div>';
+    const visible=new Set([...ready,...due,...waiting,...completed,...conversations]),other=records.filter(r=>!visible.has(r));
+    const waitingPanel='<section class="acq-section"><h2>Awaiting reply <span>'+waiting.length+'</span></h2>'+(waiting.length?waiting.map(r=>'<article class="acq-message"><div class="acq-message-head"><h3>'+escapeHtml(r.name)+'</h3><span>'+escapeHtml(acquisitionPhaseLabel(r)+(r.followup?' · Follow-up '+formatted(r.followup):''))+'</span></div><div class="acq-to">'+escapeHtml(r.email||'')+'</div><div class="acq-actions">'+btn(r,'reply','Record reply')+btn(r,'acqundo','Undo last send')+'</div><details class="acq-details"><summary>Details</summary><p>'+escapeHtml(r.offerModule||r.industry||'')+'</p><p>'+acquisitionSends(r)+' outreach message(s) logged</p></details></article>').join(''):'<p class="acq-empty">No outstanding outreach.</p>')+'</section>';
+    const completedPanel='<details class="acq-settings"><summary>Phase 1C · Outreach completed ('+completed.length+')</summary>'+completed.map(r=>'<div class="lead-row"><div class="lead-info"><strong>'+escapeHtml(r.name)+'</strong><div class="lead-meta">Final follow-up sent · No further outreach</div></div>'+btn(r,'reply','Record reply')+btn(r,'acqundo','Undo last send')+'</div>').join('')+'</details>';
+    return '<div class="acq-inbox">'+section('Phase 0 · Ready to send',ready,'new','No prepared emails yet.')+section('Follow-ups due',due,'due','Nothing due today.')+waitingPanel+section('Phase 2 · Responses',conversations,'conversation','No responses yet.')+completedPanel+'<details class="acq-settings"><summary>Settings &amp; history</summary><div class="acq-actions"><button class="button button-secondary button-small" data-action="new" data-type="Business">Add prospect</button><button class="button button-secondary button-small" data-action="researchsync">Sync research</button><button class="button button-secondary button-small" data-action="import">Import research</button><button class="button button-secondary button-small" data-action="researchsetup">Mailbox settings</button><button class="button button-secondary button-small" data-action="scanreplies">Check replies</button><button class="button button-secondary button-small" data-action="backup">Encrypted backup</button></div>'+replyReviewPanel()+'<h3>Other prospects · '+other.length+'</h3>'+other.map(r=>'<div class="lead-row"><div class="lead-info"><strong>'+escapeHtml(r.name)+'</strong><div class="lead-meta">'+escapeHtml(r.optedOut?'Opted out':isPassed(r)?'Passed':r.stage==='Closed'?'Closed':isSent(r)&&!acquisitionSends(r)?'Previous send unconfirmed':r.followup?'Next follow-up '+formatted(r.followup):'Research or draft review needed')+'</div></div>'+btn(r,'edit','Review')+(acquisitionSends(r)>0&&!isReply(r)&&!r.optedOut?btn(r,'reply','Record reply')+btn(r,'acqundo','Undo last send'):'')+'</div>').join('')+'</details></div>';
   }
   async function openAcquisitionEmail(id){
     const r=findRecord(id);if(!r||r.type!=='Business'||r.acquisitionArchived||!isActive(r)||isReply(r)||r.channel!=='Email'||r.contactVerified!=='official'||!validMail(r.email)||!isApproved(r)||!r.draft?.trim()||!r.subject?.trim())return notify('Review the verified recipient and saved message first.');
