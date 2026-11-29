@@ -400,7 +400,7 @@
     const name=String(rec.name||'').trim(),greeting=firstName(rec.person)?'Hey '+firstName(rec.person)+',':name?'Hi '+name+' team,':'Hello,',angle=acquisitionAngle(rec);
     if(!angle)return {subject:'',draft:''};
     const subject=angle.key==='calls'&&angle.sector==='snow removal companies'?'Capturing more snow removal jobs':angle.subject;
-    return {subject,draft:greeting+'\n\nI’m a business technology consultant based in Appleton, Wisconsin.\n\nI offer a '+angle.service+' service for '+angle.sector+' '+angle.copy+'.\n\nIf you’re interested, I’d be happy to send over a short video explaining how it works.\n\nThanks,\nLevi\n\nIf you prefer not to receive further emails, just let me know.'};
+    return {subject,draft:greeting+'\n\nI’m a business technology consultant based in Appleton, Wisconsin.\n\nI offer '+(/^[aeiou]/i.test(angle.service)?'an ':'a ')+angle.service+(angle.key==='reminder'?' system':' service')+' for '+angle.sector+' '+angle.copy+'.\n\nIf you’re interested, I’d be happy to send over a short video explaining how it works.\n\nThanks,\nLevi\n\nIf you prefer not to receive further emails, just let me know.'};
   }
   function businessSocialDraft(rec){
     const p=businessPitch(rec);
