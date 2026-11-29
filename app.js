@@ -206,6 +206,16 @@
       }
       state.acquisitionServiceFirstV2=true;await writeVault();
     }
+    // Update the approved introduction without overwriting other personalized text.
+    if(!state.acquisitionOfferWordingV3){
+      for(const rec of state.records){
+        if(rec.type!=='Business'||!isActive(rec)||isSent(rec)||isReply(rec)||rec.acquisitionArchived)continue;
+        if(!rec.draft?.includes('\n\nI offer '))continue;
+        rec.draft=rec.draft.replace('\n\nI offer ','\n\nOne of the services I offer is ');
+        rec.messageApprovedAt='';rec.approvedDraft='';rec.approvedSubject='';rec.approvedDestination='';rec.approvedCc='';rec.updatedAt=new Date().toISOString();
+      }
+      state.acquisitionOfferWordingV3=true;await writeVault();
+    }
     // Refresh only untouched, unsent legacy auto-drafts. Preserve all edited/approved/sent copy.
     let updatedCleaningDrafts=0;
     for(const rec of state.records){
@@ -400,7 +410,7 @@
     const name=String(rec.name||'').trim(),greeting=firstName(rec.person)?'Hey '+firstName(rec.person)+',':name?'Hi '+name+' team,':'Hello,',angle=acquisitionAngle(rec);
     if(!angle)return {subject:'',draft:''};
     const subject=angle.key==='calls'&&angle.sector==='snow removal companies'?'Capturing more snow removal jobs':angle.subject;
-    return {subject,draft:greeting+'\n\nI’m a business technology consultant based in Appleton, Wisconsin.\n\nI offer '+(/^[aeiou]/i.test(angle.service)?'an ':'a ')+angle.service+(angle.key==='reminder'?' system':' service')+' for '+angle.sector+' '+angle.copy+'.\n\nIf you’re interested, I’d be happy to send over a short video explaining how it works.\n\nThanks,\nLevi\n\nIf you prefer not to receive further emails, just let me know.'};
+    return {subject,draft:greeting+'\n\nI’m a business technology consultant based in Appleton, Wisconsin.\n\nOne of the services I offer is '+(/^[aeiou]/i.test(angle.service)?'an ':'a ')+angle.service+(angle.key==='reminder'?' system':' service')+' for '+angle.sector+' '+angle.copy+'.\n\nIf you’re interested, I’d be happy to send over a short video explaining how it works.\n\nThanks,\nLevi\n\nIf you prefer not to receive further emails, just let me know.'};
   }
   function businessSocialDraft(rec){
     const p=businessPitch(rec);
@@ -511,7 +521,7 @@
     const card=(r,kind)=>{
       const latest=state.activities.find(a=>a.recordId===r.id&&['sent','followup-draft'].includes(a.kind));
       const show=kind==='new'||(kind==='due'&&latest?.kind==='followup-draft');
-      const actions=kind==='conversation'?btn(r,'edit','Add note'):show?btn(r,'acqopen','Open email',true)+(messageIsApproved(r)?btn(r,'confirmsent','I sent it'):'')+btn(r,'edit','Edit message'):btn(r,'acqfollowup','Prepare follow-up',true);
+      const actions=kind==='conversation'?btn(r,'edit','Add note'):show?btn(r,'acqopen','Open draft',true)+(messageIsApproved(r)?btn(r,'confirmsent','I sent it'):'')+btn(r,'edit','Edit message'):btn(r,'acqfollowup','Prepare follow-up',true);
       return '<article class="acq-message"><div class="acq-message-head"><h3>'+escapeHtml(r.name)+'</h3><span>'+escapeHtml(kind==='due'?(acquisitionSends(r)===1?'First follow-up':'Final follow-up'):r.person||'')+'</span></div>'+
       (show?'<div class="acq-to">To: '+escapeHtml(r.email||'')+'</div><strong class="acq-subject">'+escapeHtml(r.subject||'')+'</strong><div class="acq-body">'+escapeHtml(r.draft||'')+'</div>':'')+
       '<div class="acq-actions">'+actions+(kind==='due'?btn(r,'reply','Record reply'):'')+(kind==='new'?btn(r,'passlead','Pass'):'')+'</div>'+
@@ -524,11 +534,10 @@
   async function openAcquisitionEmail(id){
     const r=findRecord(id);if(!r||r.type!=='Business'||r.acquisitionArchived||!isActive(r)||isReply(r)||r.channel!=='Email'||r.contactVerified!=='official'||!validMail(r.email)||!isApproved(r)||!r.draft?.trim()||!r.subject?.trim())return notify('Review the verified recipient and saved message first.');
     const n=acquisitionSends(r);if(n>=3||(n>0&&(!r.followup||r.followup>today())))return notify('No outreach is due.');
-    if(!confirm('Approve this exact message and recipient? Use your dedicated outreach mailbox and include required sender address and opt-out information before sending.'))return;
     const url='https://mail.google.com/mail/?view=cm&fs=1&to='+encodeURIComponent(r.email)+'&su='+encodeURIComponent(r.subject)+'&body='+encodeURIComponent(r.draft)+(r.cc?'&cc='+encodeURIComponent(r.cc):'');
     window.open(url,'_blank','noopener,noreferrer');
     r.approvedDraft=r.draft;r.approvedSubject=r.subject;r.approvedCc=r.cc||'';r.approvedDestination=r.email;r.messageApprovedAt=new Date().toISOString();
-    activity(r.id,'message-approved','Approved email for manual outreach');await persist();
+    activity(r.id,'message-approved','Opened draft for manual outreach; not sent');await persist();
     notify('Email opened, not sent. Return here and choose I sent it after sending.');
   }
   async function prepareAcquisitionFollowup(id){
