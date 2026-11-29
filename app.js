@@ -196,6 +196,16 @@
       }
       state.acquisitionProblemFirstV1=true;activity('','campaign-reset','Prior business conversations archived; unsent drafts refreshed using problem-first framework');await writeVault();
     }
+    // Refresh unsent business drafts once for the approved local service-first campaign.
+    if(!state.acquisitionServiceFirstV2){
+      for(const rec of state.records){
+        if(rec.type!=='Business'||!isActive(rec)||isSent(rec)||isReply(rec)||rec.acquisitionArchived)continue;
+        const next=businessDraft(rec);
+        if(rec.draft)activity(rec.id,'draft-revision','Previous draft preserved before service-first refresh','',{previous:rec.draft,previousSubject:rec.subject||''});
+        rec.draft=next.draft;rec.subject=next.subject;rec.messageApprovedAt='';rec.approvedDraft='';rec.approvedSubject='';rec.approvedDestination='';rec.approvedCc='';rec.updatedAt=new Date().toISOString();
+      }
+      state.acquisitionServiceFirstV2=true;await writeVault();
+    }
     // Refresh only untouched, unsent legacy auto-drafts. Preserve all edited/approved/sent copy.
     let updatedCleaningDrafts=0;
     for(const rec of state.records){
@@ -370,17 +380,27 @@
     };
   }
   function acquisitionAngle(rec){
-    const t=[rec.industry,rec.offerModule,rec.painHypothesis,rec.angle].join(' ').toLowerCase();
-    if(/missed.call|phone.only|incoming.call|snow|plow/.test(t))return {subject:'Handling new service requests',question:'When you are busy on a job and a new customer calls, how do you currently make sure that inquiry gets handled?',idea:'A simple callback or text-back workflow could help capture requests without interrupting the work.',tip:'One option is to collect the caller’s name, service address and request in a single callback queue.'};
-    if(/review|reputation/.test(t))return {subject:'Getting more customer reviews',question:'Do you currently have a consistent way to ask happy customers for a review after a job?',idea:'A simple post-service review request could help build trust with new customers without adding another manual task.',tip:'A short review request after a completed job can be easier to manage than remembering to ask individually.'};
-    if(/reactivat|retention|repeat|loyalty|cleaning|rebook/.test(t))return {subject:'More repeat bookings',question:'How do you currently keep track of customers who might be due for another visit?',idea:'A reminder workflow could make it easier to generate repeat bookings from customers who already know your work.',tip:'Start by separating customers by their last service date and identifying those due for a repeat visit.'};
-    if(/quote|estimate|lead|website|booking|conversion|realty/.test(t))return {subject:'Turning inquiries into bookings',question:'How do you currently keep track of inquiries or quotes that have not turned into bookings?',idea:'A simple follow-up process could help more interested customers take the next step without extra admin work.',tip:'A useful starting point is a single list of outstanding quotes with a clear next action for each.'};
-    return null;
+    const industry=String(rec.industry||'').toLowerCase(), evidence=[rec.offerModule,rec.painHypothesis,rec.angle].join(' ').toLowerCase();
+    const sector=/snow|plow/.test(industry)?'snow removal companies':/clean/.test(industry)?'cleaning companies':/landscap|lawn/.test(industry)?'landscaping companies':/tattoo/.test(industry)?'tattoo studios':/real estate|realtor|realty/.test(industry)?'real estate agents':/auto repair|mechanic|automotive/.test(industry)?'auto repair shops':/bakery|bakeries|baking/.test(industry)?'local bakeries':null;
+    if(!sector)return null;
+    const offers={
+      calls:{subject:'Capturing more service requests',service:'missed-call recovery',copy:'that automatically follows up with callers while you are out working, helping turn more inquiries into booked jobs',tip:'A callback queue can help keep incoming service requests organized.'},
+      reactivate:{subject:'Generating more repeat bookings',service:'customer reactivation',copy:'designed to generate repeat bookings by automatically reconnecting with past customers, without spending more on advertising',tip:'Grouping past customers by their last service date is one way to identify repeat booking opportunities.'},
+      quote:{subject:'Turning more estimates into jobs',service:'automated estimate follow-up',copy:'designed to turn more outstanding quotes into booked jobs without additional manual follow-up',tip:'Keeping outstanding quotes in one follow-up list makes it easier to see which need attention.'},
+      review:{subject:'Generating more Google reviews',service:'review request',copy:'that helps request Google reviews after appointments, building online trust and helping attract new clients',tip:'A consistent review request after completed appointments can make the process easier to manage.'},
+      nurture:{subject:'Staying connected with prospective buyers',service:'lead nurturing',copy:'designed to keep prospective buyers engaged until they are ready to start looking, helping generate more opportunities from existing contacts',tip:'Organizing contacts by their buying timeline can make follow-up more relevant.'},
+      reminder:{subject:'Bringing more customers back',service:'automated service reminder',copy:'designed to increase repeat appointments by reconnecting with customers when they are due for maintenance',tip:'Service dates can help identify when a customer may be due for maintenance.'},
+      loyalty:{subject:'Increasing repeat customer visits',service:'digital loyalty',copy:'designed to encourage repeat visits by rewarding returning customers, without requiring physical punch cards',tip:'A digital reward can make repeat visits easier to track.'}
+    };
+    const match=/missed.call|callback|text.back|incoming.call/.test(evidence)?'calls':/review|reputation/.test(evidence)?'review':/reactivat|win.back|rebook/.test(evidence)?'reactivate':/quote|estimate/.test(evidence)?'quote':/loyalty|reward/.test(evidence)?'loyalty':/service reminder|maintenance reminder/.test(evidence)?'reminder':/lead nurtur/.test(evidence)?'nurture':null;
+    const defaults={'snow removal companies':'calls','cleaning companies':'reactivate','landscaping companies':'quote','tattoo studios':'review','real estate agents':'nurture','auto repair shops':'reminder','local bakeries':'loyalty'};
+    const key=match||defaults[sector];return {...offers[key],sector,key};
   }
   function businessDraft(rec){
-    const name=String(rec.name||'your business').trim(),greeting=firstName(rec.person)?'Hi '+firstName(rec.person)+',':'Hi '+name+' team,',angle=acquisitionAngle(rec);
+    const name=String(rec.name||'').trim(),greeting=firstName(rec.person)?'Hey '+firstName(rec.person)+',':name?'Hi '+name+' team,':'Hello,',angle=acquisitionAngle(rec);
     if(!angle)return {subject:'',draft:''};
-    return {subject:angle.subject,draft:greeting+'\n\n'+angle.question+'\n\n'+angle.idea+'\n\nI’m a local business technology consultant. If this is something you are looking to improve, I’d be happy to put together a short, free recommendation specific to your business. Would that be useful?\n\nThanks,\nLevi\n\nIf this is not relevant, just let me know and I won’t follow up.'};
+    const subject=angle.key==='calls'&&angle.sector==='snow removal companies'?'Capturing more snow removal jobs':angle.subject;
+    return {subject,draft:greeting+'\n\nI’m a business technology consultant based in Appleton, Wisconsin.\n\nI offer a '+angle.service+' service for '+angle.sector+' '+angle.copy+'.\n\nIf you’re interested, I’d be happy to send over a short video explaining how it works.\n\nThanks,\nLevi\n\nIf you prefer not to receive further emails, just let me know.'};
   }
   function businessSocialDraft(rec){
     const p=businessPitch(rec);
@@ -518,7 +538,7 @@
     const angle=acquisitionAngle(r);if(!angle)return notify('Research a specific opportunity before preparing follow-up.');
     const greeting=firstName(r.person)?'Hi '+firstName(r.person)+',':'Hi '+r.name+' team,';
     r.subject='Following up with '+r.name;
-    r.draft=greeting+'\n\n'+(n===1?angle.tip+' If that is relevant to your business, I would be happy to send a short recommendation, at no cost.':'I wanted to close the loop on my note about '+angle.subject.toLowerCase()+'. If that becomes a priority, I would be happy to help. Otherwise, I will leave it there.')+'\n\nThanks,\nLevi\n\nIf you prefer not to hear from me, just let me know.';
+    r.draft=greeting+'\n\n'+(n===1?'Just following up on my note about '+angle.service+'. If you are interested in learning more, I would be happy to send over a short video explaining how it works.':'I will leave it there for now. If '+angle.service+' is something you would like to explore in the future, feel free to reach out.')+'\n\nThanks,\nLevi\n\nIf you prefer not to hear from me, just let me know.';
     r.messageApprovedAt='';r.updatedAt=new Date().toISOString();activity(r.id,'followup-draft','Follow-up '+n+' prepared for review');await persist();editRecord(id);
   }
   function workspace(view){
@@ -1282,7 +1302,7 @@ async function saveStrategy(e){
         if(!source||typeof source!=='object')throw Error('Invalid prospect');
         const rec=normalized(source,null,addedStrategies.map(s=>s.id));
         if(rec.type==='Career'&&!jobMeetsThreshold(rec)){skipped++;continue;}
-        if(rec.type==='Business'&&!rec.draft){const generated=businessDraft(rec);rec.subject=generated.subject;rec.draft=generated.draft;}
+        if(rec.type==='Business'){const generated=businessDraft(rec);rec.subject=generated.subject;rec.draft=generated.draft;rec.messageApprovedAt='';}
         if(rec.type==='Career Outreach'&&!rec.draft){const generated=generalEmploymentDraft(rec);rec.subject=generated.subject;rec.draft=generated.draft;}
         if(duplicate(rec)||proposed.some(r=>isDuplicatePair(rec,r))){skipped++;continue;}
         const now=new Date().toISOString();proposed.push({...rec,intakeReview:provenanceReady(rec)?'recommended':'pending',createdAt:now,updatedAt:now});
