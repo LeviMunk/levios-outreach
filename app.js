@@ -536,7 +536,7 @@
   async function openAcquisitionEmail(id){
     const r=findRecord(id);if(!r||r.type!=='Business'||r.acquisitionArchived||!isActive(r)||isReply(r)||r.channel!=='Email'||r.contactVerified!=='official'||!validMail(r.email)||!isApproved(r)||!r.draft?.trim()||!r.subject?.trim())return notify('Review the verified recipient and saved message first.');
     const n=acquisitionSends(r);if(n>=3||(n>0&&(!r.followup||r.followup>today()||state.activities.find(a=>a.recordId===r.id&&['sent','followup-draft'].includes(a.kind))?.kind!=='followup-draft')))return notify('No prepared outreach is due.');
-    const url='https://mail.google.com/mail/?view=cm&fs=1&to='+encodeURIComponent(r.email)+'&su='+encodeURIComponent(r.subject)+'&body='+encodeURIComponent(r.draft)+(r.cc?'&cc='+encodeURIComponent(r.cc):'');
+    const url='https://mail.google.com/mail/u/levivanstap@gmail.com/?authuser=levivanstap%40gmail.com&view=cm&fs=1&to='+encodeURIComponent(r.email)+'&su='+encodeURIComponent(r.subject)+'&body='+encodeURIComponent(r.draft)+(r.cc?'&cc='+encodeURIComponent(r.cc):'');
     const win=window.open('about:blank','_blank');
     if(!win)return notify('Gmail popup blocked. No send recorded.');
     try{win.opener=null;win.location.href=url;}catch(e){win.close();return notify('Unable to open Gmail. No send recorded.');}
@@ -546,7 +546,7 @@
   }
   function recordAcquisitionOpen(r){
     const prior={stage:r.stage,followup:r.followup||'',messageApprovedAt:r.messageApprovedAt||''};
-    activity(r.id,'sent','Draft opened; counted as sent by owner convention',r.draft,{channel:'Email',recipient:r.email,subject:r.subject||'',offerModule:r.offerModule||'',assumedFromOpenDraft:true,acquisitionOpenDraft:true,verifiedDelivery:false,prior});
+    activity(r.id,'sent','Draft opened; counted as sent by owner convention',r.draft,{channel:'Email',intendedSender:'levivanstap@gmail.com',recipient:r.email,subject:r.subject||'',offerModule:r.offerModule||'',assumedFromOpenDraft:true,acquisitionOpenDraft:true,verifiedDelivery:false,prior});
     const n=acquisitionSends(r);
     if(['Discovered','Researched','Draft Ready'].includes(r.stage))r.stage='Contacted';
     r.followup=n===1?workdaysFrom(today(),4):n===2?workdaysFrom(today(),7):'';
