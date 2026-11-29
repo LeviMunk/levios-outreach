@@ -183,6 +183,19 @@
       state={version:1,createdAt:new Date().toISOString(),records:[],activities:[],strategies:STRATEGY_STARTERS.map(x=>({...x}))};
       await writeVault();
     }
+    // One-time campaign refresh: retain historical sends and suppressions, archive prior conversations,
+    // and replace old unsent pitches only. No records or communication history are deleted.
+    if(!state.acquisitionProblemFirstV1){
+      const now=new Date().toISOString();
+      for(const rec of state.records){
+        if(rec.type!=='Business')continue;
+        if(isSent(rec)||isReply(rec)){rec.acquisitionArchived=true;rec.followup='';continue;}
+        if(rec.optedOut||isPassed(rec))continue;
+        const next=businessDraft(rec);rec.draft=next.draft;rec.subject=next.subject;
+        rec.messageApprovedAt='';rec.approvedDraft='';rec.approvedSubject='';rec.approvedDestination='';rec.updatedAt=now;
+      }
+      state.acquisitionProblemFirstV1=true;activity('','campaign-reset','Prior business conversations archived; unsent drafts refreshed using problem-first framework');await writeVault();
+    }
     // Refresh only untouched, unsent legacy auto-drafts. Preserve all edited/approved/sent copy.
     let updatedCleaningDrafts=0;
     for(const rec of state.records){
@@ -356,13 +369,18 @@
       social:'I build practical tools for seeing which inquiries become customers and keeping track of follow-ups.'
     };
   }
+  function acquisitionAngle(rec){
+    const t=[rec.industry,rec.offerModule,rec.painHypothesis,rec.angle].join(' ').toLowerCase();
+    if(/missed.call|phone.only|incoming.call|snow|plow/.test(t))return {subject:'Handling new service requests',question:'When you are busy on a job and a new customer calls, how do you currently make sure that inquiry gets handled?',idea:'A simple callback or text-back workflow could help capture requests without interrupting the work.',tip:'One option is to collect the caller’s name, service address and request in a single callback queue.'};
+    if(/review|reputation/.test(t))return {subject:'Getting more customer reviews',question:'Do you currently have a consistent way to ask happy customers for a review after a job?',idea:'A simple post-service review request could help build trust with new customers without adding another manual task.',tip:'A short review request after a completed job can be easier to manage than remembering to ask individually.'};
+    if(/reactivat|retention|repeat|loyalty|cleaning|rebook/.test(t))return {subject:'More repeat bookings',question:'How do you currently keep track of customers who might be due for another visit?',idea:'A reminder workflow could make it easier to generate repeat bookings from customers who already know your work.',tip:'Start by separating customers by their last service date and identifying those due for a repeat visit.'};
+    if(/quote|estimate|lead|website|booking|conversion|realty/.test(t))return {subject:'Turning inquiries into bookings',question:'How do you currently keep track of inquiries or quotes that have not turned into bookings?',idea:'A simple follow-up process could help more interested customers take the next step without extra admin work.',tip:'A useful starting point is a single list of outstanding quotes with a clear next action for each.'};
+    return null;
+  }
   function businessDraft(rec){
-    const name=String(rec.name||'your business').trim(),cleaning=isCleaningBusiness(rec);
-    if(rec.type==='Business'){const greeting=firstName(rec.person)?'Hi '+firstName(rec.person)+',':'Hi '+name+' team,';return {subject:'Quick question for '+name,draft:greeting+'\n\nI am a Fox Valley business technology consultant. I came across '+name+' and wanted to learn how you currently manage customer inquiries and day-to-day workflows. Is there anything in that process you wish were easier?\n\nI would enjoy hearing your perspective if you are open to a brief conversation.\n\nThanks,\nLevi'};}
-    const greeting=firstName(rec.person)?'Hi '+firstName(rec.person)+',':'Hi '+name+' team,';
-    const intro=cleaning?'I build easy-to-use dashboards for cleaning services to track the full client journey, from the first inquiry and booking to the cleaning itself and keeping clients engaged over time.':'I build easy-to-use dashboards for service businesses to track customers from first inquiry through repeat bookings.';
-    const outcome=cleaning?'The goal is to spot potential revenue gaps while understanding which services and follow-ups keep clients coming back.':'The goal is to spot missed opportunities and see what keeps customers coming back.';
-    return {subject:'A dashboard idea for '+name,draft:greeting+'\n\n'+intro+'\n\n'+outcome+'\n\nThe dashboard is designed to work alongside the tools you already use, where integrations are available, and bring important metrics and next steps into one place.\n\nIf you are interested in seeing a demo, I would be happy to send a link or walk you through it on a quick video call.\n\nLevi'};
+    const name=String(rec.name||'your business').trim(),greeting=firstName(rec.person)?'Hi '+firstName(rec.person)+',':'Hi '+name+' team,',angle=acquisitionAngle(rec);
+    if(!angle)return {subject:'',draft:''};
+    return {subject:angle.subject,draft:greeting+'\n\n'+angle.question+'\n\n'+angle.idea+'\n\nI’m a local business technology consultant. If this is something you are looking to improve, I’d be happy to put together a short, free recommendation specific to your business. Would that be useful?\n\nThanks,\nLevi\n\nIf this is not relevant, just let me know and I won’t follow up.'};
   }
   function businessSocialDraft(rec){
     const p=businessPitch(rec);
@@ -461,6 +479,9 @@
   const acquisitionSends=r=>state.activities.filter(a=>a.recordId===r.id&&a.kind==='sent'&&!a.meta?.assumedFromOpenDraft).length;
   function acquisitionWorkspace(records){
     records=records.filter(r=>r.type==='Business');
+    const cutoff='2026-11-29T00:00:00-06:00';
+    const legacy=r=>!r.acquisitionResetAt&&(!r.createdAt||Date.parse(r.createdAt)<Date.parse(cutoff))&&(isSent(r)||isReply(r));
+    records=records.filter(r=>!legacy(r)&&!r.acquisitionArchived);
     const eligible=records.filter(r=>isActive(r));
     const conversations=eligible.filter(r=>isReply(r)||['Interested','Responded','Meeting','Proposal'].includes(r.stage));
     const active=eligible.filter(r=>!conversations.includes(r));
@@ -481,7 +502,7 @@
     return '<div class="acq-inbox">'+section('Ready to send',ready,'new','No prepared emails yet.')+section('Follow-ups',due,'due','Nothing due today.')+section('Conversations',conversations,'conversation','No active conversations.')+'<details class="acq-settings"><summary>Settings &amp; history</summary><div class="acq-actions"><button class="button button-secondary button-small" data-action="new" data-type="Business">Add prospect</button><button class="button button-secondary button-small" data-action="researchsync">Sync research</button><button class="button button-secondary button-small" data-action="import">Import research</button><button class="button button-secondary button-small" data-action="researchsetup">Mailbox settings</button><button class="button button-secondary button-small" data-action="scanreplies">Check replies</button><button class="button button-secondary button-small" data-action="backup">Encrypted backup</button></div>'+replyReviewPanel()+'<h3>Other prospects · '+other.length+'</h3>'+other.map(r=>'<div class="lead-row"><div class="lead-info"><strong>'+escapeHtml(r.name)+'</strong><div class="lead-meta">'+escapeHtml(r.optedOut?'Opted out':isPassed(r)?'Passed':r.stage==='Closed'?'Closed':isSent(r)&&!acquisitionSends(r)?'Previous send unconfirmed':r.followup?'Next follow-up '+formatted(r.followup):'Research or draft review needed')+'</div></div>'+btn(r,'edit','Review')+(acquisitionSends(r)>0&&!isReply(r)&&!r.optedOut?btn(r,'reply','Record reply'):'')+'</div>').join('')+'</details></div>';
   }
   async function openAcquisitionEmail(id){
-    const r=findRecord(id);if(!r||r.type!=='Business'||!isActive(r)||isReply(r)||r.channel!=='Email'||r.contactVerified!=='official'||!validMail(r.email)||!isApproved(r)||!r.draft?.trim()||!r.subject?.trim())return notify('Review the verified recipient and saved message first.');
+    const r=findRecord(id);if(!r||r.type!=='Business'||r.acquisitionArchived||!isActive(r)||isReply(r)||r.channel!=='Email'||r.contactVerified!=='official'||!validMail(r.email)||!isApproved(r)||!r.draft?.trim()||!r.subject?.trim())return notify('Review the verified recipient and saved message first.');
     const n=acquisitionSends(r);if(n>=3||(n>0&&(!r.followup||r.followup>today())))return notify('No outreach is due.');
     if(!confirm('Approve this exact message and recipient? Use your dedicated outreach mailbox and include required sender address and opt-out information before sending.'))return;
     const url='https://mail.google.com/mail/?view=cm&fs=1&to='+encodeURIComponent(r.email)+'&su='+encodeURIComponent(r.subject)+'&body='+encodeURIComponent(r.draft)+(r.cc?'&cc='+encodeURIComponent(r.cc):'');
@@ -494,9 +515,10 @@
     const r=findRecord(id);if(!r||r.type!=='Business'||!isActive(r)||isReply(r))return;
     const n=acquisitionSends(r);if(n<1||n>=3||!r.followup||r.followup>today())return notify('No follow-up is due.');
     if(!confirm('Prepare the next follow-up? This replaces the editable draft, not the sent history.'))return;
+    const angle=acquisitionAngle(r);if(!angle)return notify('Research a specific opportunity before preparing follow-up.');
     const greeting=firstName(r.person)?'Hi '+firstName(r.person)+',':'Hi '+r.name+' team,';
     r.subject='Following up with '+r.name;
-    r.draft=greeting+'\n\n'+(n===1?'I wanted to follow up on my earlier introduction. I would still be interested in hearing how you handle this part of your business and whether there is anything you would like to improve.':'I wanted to close the loop on my earlier note. If improving your business workflows becomes a priority, I would be happy to connect. No need to reply if this is not relevant.')+'\n\nThanks,\nLevi';
+    r.draft=greeting+'\n\n'+(n===1?angle.tip+' If that is relevant to your business, I would be happy to send a short recommendation, at no cost.':'I wanted to close the loop on my note about '+angle.subject.toLowerCase()+'. If that becomes a priority, I would be happy to help. Otherwise, I will leave it there.')+'\n\nThanks,\nLevi\n\nIf you prefer not to hear from me, just let me know.';
     r.messageApprovedAt='';r.updatedAt=new Date().toISOString();activity(r.id,'followup-draft','Follow-up '+n+' prepared for review');await persist();editRecord(id);
   }
   function workspace(view){
