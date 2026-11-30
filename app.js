@@ -539,7 +539,7 @@
       const show=kind==='new'||(kind==='due'&&latest?.kind==='followup-draft');
       const actions=kind==='conversation'?btn(r,'edit','Add note'):show?btn(r,'acqopen','Open draft',true)+btn(r,'edit','Edit message'):btn(r,'acqfollowup','Prepare follow-up',true);
       return '<article class="acq-message"><div class="acq-message-head"><h3>'+escapeHtml(r.name)+'</h3><span>'+escapeHtml(acquisitionPhaseLabel(r)+(kind==='due'?' · '+(acquisitionSends(r)===1?'First follow-up due':'Final follow-up due'):''))+'</span></div>'+
-      (show?'<div class="acq-to">To: '+escapeHtml(r.email||'')+'</div><strong class="acq-subject">'+escapeHtml(r.subject||'')+'</strong><div class="acq-body">'+escapeHtml(r.draft||'')+'</div>':'')+
+      (show?'<div class="acq-to">To: '+escapeHtml(r.email||'')+'</div><strong class="acq-subject">'+escapeHtml(r.subject||'')+'</strong><div class="acq-body">'+escapeHtml(r.draft||'').replace(/(^|\n)(If you prefer not to (?:receive further emails|hear from me), just let me know\.)(?=\s*$)/i,'$1<em>$2</em>')+'</div>':'')+
       '<div class="acq-actions">'+actions+(kind==='due'?btn(r,'reply','Record reply'):'')+(kind==='new'?btn(r,'passlead','Pass'):'')+'</div>'+
       '<details class="acq-details"><summary>Details</summary><p>'+escapeHtml([r.industry,r.location,r.person].filter(Boolean).join(' · '))+'</p><p>'+escapeHtml(r.painHypothesis||r.angle||'No opportunity notes yet.')+'</p><p>Score: '+rankOpportunity(r).score+'/100</p>'+(safeUrl(r.sourceUrl)?'<a href="'+escapeHtml(safeUrl(r.sourceUrl))+'" target="_blank" rel="noopener noreferrer">Research source</a>':'')+'<p>'+escapeHtml(r.notes||'')+'</p>'+btn(r,'edit','Edit details')+'</details></article>';
     };
