@@ -43,7 +43,7 @@
     if($("research-status"))$("research-status").textContent=researchMessage;
     $("cloud-upload").disabled=!user||!valid(vault());
     $("cloud-restore").disabled=!user||!remote;
-    $("cloud-upload").textContent=remote?"Replace cloud with THIS browser vault":"Upload browser vault and enable sync";
+    $("cloud-upload").textContent=remote?"Advanced: replace cloud snapshot":"Upload browser vault and enable sync";$("cloud-restore").textContent=remote&&!linked?"Reconnect to cloud (backup local first)":"Restore cloud to browser";$("cloud-upload").className=remote?"button button-secondary":"button button-primary";$("cloud-restore").className=remote&&!linked?"button button-primary":"button button-secondary";
     $("gmail-authorize").disabled=!user||!gmailReady;
     $("gmail-activity").disabled=!user||!gmailConnected;
     $("gmail-test").disabled=!user||!gmailConnected||!window.LeviOutreachIsUnlocked?.();
@@ -202,8 +202,8 @@
 
   async function restore(){
     if(!valid(remote?.payload))throw Error("No valid remote vault");
-    if(!confirm("Replace this browser's encrypted vault with cloud data? Download a backup first."))return;
-    if(!confirm("Confirm replacement. You'll need the passphrase of the CLOUD vault."))return;
+    if(!confirm("Reconnect to the cloud vault? Your current encrypted browser vault will be downloaded as a recovery backup first. You will need the original cloud vault passphrase."))return;
+    const previous=localStorage.getItem(VAULT);if(previous&&!same(vault(),remote.payload)){const backup=VAULT+".recovery."+Date.now();localStorage.setItem(backup,previous);const url=URL.createObjectURL(new Blob([previous],{type:"application/json"}));const a=document.createElement("a");a.href=url;a.download="levios-outreach-recovery-"+new Date().toISOString().replace(/[:.]/g,"-")+".json";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);}
     localStorage.setItem(VAULT,JSON.stringify(remote.payload));
     localStorage.setItem(LINK,JSON.stringify({userId:user.id,revision:remote.revision,base:remote.payload}));
     location.reload();
@@ -262,7 +262,7 @@
         await upload(true);
         await syncResearchBatches();
       }else if(id==="cloud-restore")await restore();
-      else if(id==="cloud-refresh"){await readRemote();await syncResearchBatches();status("Cloud and research inbox refreshed.");}
+      else if(id==="cloud-refresh"){await readRemote();await syncResearchBatches();status(linked?"Cloud and research inbox refreshed. Sync active.":"Cloud checked. Reconnect to the cloud vault to enable sync; local data will be backed up.");}
       else if(id==="cloud-logout"){await client.auth.signOut();user=null;remote=null;linked=false;gmailReady=false;gmailConnected=false;localStorage.removeItem(LINK);publishPreview([]);status("Signed out. Local vault unchanged.")}
       else if(id==="gmail-status"){await checkGmail();}
       else if(id==="gmail-authorize"){if(!gmailReady)throw Error("Google OAuth is not configured yet. Follow the Google OAuth setup link.");const r=await gmail("authorize");if(!r.authorizeUrl)throw Error("Google authorization unavailable");location.assign(r.authorizeUrl);}
