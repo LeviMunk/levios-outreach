@@ -238,6 +238,22 @@
       }
       state.acquisitionFocusedCTAV12=true;await writeVault();
     }
+    // The sender now provides the signoff and opt-out through their email signature.
+    // Strip only the known duplicated footer from unsent Business drafts.
+    if(!state.acquisitionSignatureFooterV13){
+      for(const rec of state.records){
+        if(rec.type!=='Business'||isSent(rec)||isReply(rec)||rec.acquisitionArchived)continue;
+        const before=String(rec.draft||'');
+        const after=before
+          .replace(/\\n\\nThanks,\\s*\\nLevi\\s*\\n\\nIf you prefer not to receive further emails, just let me know\\.\\s*$/i,'')
+          .replace(/\\n\\nThanks,\\s*\\nLevi\\s*\\n\\nIf you prefer not to hear from me, just let me know\\.\\s*$/i,'');
+        if(before===after)continue;
+        rec.draft=after;
+        rec.messageApprovedAt='';rec.approvedDraft='';rec.approvedSubject='';rec.approvedDestination='';rec.approvedCc='';
+        rec.updatedAt=new Date().toISOString();
+      }
+      state.acquisitionSignatureFooterV13=true;await writeVault();
+    }
     // Refresh only untouched, unsent legacy auto-drafts. Preserve all edited/approved/sent copy.
     let updatedCleaningDrafts=0;
     for(const rec of state.records){
@@ -438,7 +454,7 @@
     const name=String(rec.name||'').trim(),greeting=firstName(rec.person)?'Hey '+firstName(rec.person)+',':name?'Hi '+name+' team,':'Hello,',angle=acquisitionAngle(rec);
     if(!angle)return {subject:'',draft:''};
     const subject=angle.key==='calls'&&angle.sector==='snow removal companies'?'Capturing more snow removal jobs':angle.subject;
-    return {subject,draft:greeting+'\n\nI’m a business technology consultant based in Appleton, Wisconsin.\n\nOne of the services I offer is '+(/^[aeiou]/i.test(angle.service)?'an ':'a ')+angle.service+(angle.key==='reminder'?' system':' service')+' for '+angle.sector+' '+angle.copy+'.\n\nIf you’re interested, I’d be happy to send over a short, two-minute video showing you how it works.\n\nThanks,\nLevi\n\nIf you prefer not to receive further emails, just let me know.'};
+    return {subject,draft:greeting+'\n\nI’m a business technology consultant based in Appleton, Wisconsin.\n\nOne of the services I offer is '+(/^[aeiou]/i.test(angle.service)?'an ':'a ')+angle.service+(angle.key==='reminder'?' system':' service')+' for '+angle.sector+' '+angle.copy+'.\n\nIf you’re interested, I’d be happy to send over a short, two-minute video showing you how it works.'};
   }
   function businessSocialDraft(rec){
     const p=businessPitch(rec);
@@ -627,7 +643,7 @@
     const angle=acquisitionAngle(r);if(!angle)return notify('Research a specific opportunity before preparing follow-up.');
     const greeting=firstName(r.person)?'Hi '+firstName(r.person)+',':'Hi '+r.name+' team,';
     r.subject='Following up with '+r.name;
-    r.draft=greeting+'\n\n'+(n===1?'Just following up on my note about '+angle.service+'. If you are interested in learning more, I would be happy to send over a short, two-minute video showing you how it works.':'I will leave it there for now. If '+angle.service+' is something you would like to explore in the future, feel free to reach out.')+'\n\nThanks,\nLevi\n\nIf you prefer not to hear from me, just let me know.';
+    r.draft=greeting+'\n\n'+(n===1?'Just following up on my note about '+angle.service+'. If you are interested in learning more, I would be happy to send over a short, two-minute video showing you how it works.':'I will leave it there for now. If '+angle.service+' is something you would like to explore in the future, feel free to reach out.')+'';
     r.messageApprovedAt='';r.updatedAt=new Date().toISOString();activity(r.id,'followup-draft','Follow-up '+n+' prepared for review');await persist();editRecord(id);
   }
   function workspace(view){
