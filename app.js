@@ -238,21 +238,27 @@
       }
       state.acquisitionFocusedCTAV12=true;await writeVault();
     }
-    // The sender now provides the signoff and opt-out through their email signature.
-    // Strip only the known duplicated footer from unsent Business drafts.
-    if(!state.acquisitionSignatureFooterV13){
+    // Existing and future unsent Business drafts rely on the sender's Gmail signature.
+    function stripBusinessSignatureFooter(body){
+      return String(body||'')
+        .replace(/\n\s*\nThanks,?\s*\nLevi\s*\n\s*\nIf you prefer not to (?:receive further emails|hear from me), just let me know\.\s*$/i,'')
+        .replace(/\n\s*\nThanks,?\s*\nLevi\s*$/i,'')
+        .replace(/\n\s*\nIf you prefer not to (?:receive further emails|hear from me), just let me know\.\s*$/i,'')
+        .trimEnd();
+    }
+    if(!state.acquisitionSignatureFooterV14){
+      let cleaned=0;
       for(const rec of state.records){
         if(rec.type!=='Business'||isSent(rec)||isReply(rec)||rec.acquisitionArchived)continue;
         const before=String(rec.draft||'');
-        const after=before
-          .replace(/\\n\\nThanks,\\s*\\nLevi\\s*\\n\\nIf you prefer not to receive further emails, just let me know\\.\\s*$/i,'')
-          .replace(/\\n\\nThanks,\\s*\\nLevi\\s*\\n\\nIf you prefer not to hear from me, just let me know\\.\\s*$/i,'');
+        const after=stripBusinessSignatureFooter(before);
         if(before===after)continue;
         rec.draft=after;
         rec.messageApprovedAt='';rec.approvedDraft='';rec.approvedSubject='';rec.approvedDestination='';rec.approvedCc='';
-        rec.updatedAt=new Date().toISOString();
+        rec.updatedAt=new Date().toISOString();cleaned++;
       }
-      state.acquisitionSignatureFooterV13=true;await writeVault();
+      state.acquisitionSignatureFooterV14=true;await writeVault();
+      if(cleaned)console.info('Updated '+cleaned+' unsent acquisition drafts to use the saved signature.');
     }
     // Refresh only untouched, unsent legacy auto-drafts. Preserve all edited/approved/sent copy.
     let updatedCleaningDrafts=0;
